@@ -49,7 +49,7 @@ DSH 升级后官方 bundle 变化会让重建失败（脚本报 region 校验错
 
 桌面端请在应用内 **设置 → 插件** 里安装仓库 `https://github.com/luoqiusang/dsh-model-picker-groups`；不要通过 CLI 修改 desktop profile，CLI 会报该 profile 由 Electron 管理。非 Electron 管理的 profile 可使用 `dsh plugin add` 安装该仓库。
 
-当前尚未发布到 npm 或插件市场。离线或不能使用插件管理器时，按下面的手动方式挂载。
+已发布到 npm：`dsh-model-picker-groups@0.1.1`。桌面端仍建议在「设置 → 插件」里安装仓库或包名；离线环境按下面的手动方式挂载。
 
 ### 2. 手动 / 离线安装
 

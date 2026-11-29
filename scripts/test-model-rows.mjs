@@ -27,7 +27,7 @@ async function checkRows(label, providerSource, indexSource) {
   const rows = optionsOf(state, t);
   assert.equal(rows.length, 2);
   assert.notEqual(rows[0].id, rows[1].id, 'failure must not collide with a model');
-  assert.equal(rows[0].id, 'model:failure/alpha');
+  assert.equal(rows[0].id, 'model:["failure","alpha"]');
   assert.equal(rows[1].id, 'failure:alpha', 'failure rows require their own typed namespace');
   assert.equal(selectionOf(state, rows[1].id), undefined);
   assert.deepEqual(selectionOf(state, rows[0].id), { provider: 'failure', model: 'alpha' });
@@ -37,10 +37,11 @@ async function checkRows(label, providerSource, indexSource) {
 
   // Capture the real command contribution, rather than reimplementing its callback.
   let command;
+  let snapshot = state;
   const selections = [];
   const directory = {
-    store: { getSnapshot: () => state },
-    load: async () => state,
+    store: { getSnapshot: () => snapshot },
+    load: async () => snapshot,
     select: async (selection) => { selections.push(selection); return { ok: true }; }
   };
   const scope = {
@@ -60,6 +61,27 @@ async function checkRows(label, providerSource, indexSource) {
   assert.deepEqual(selections, [], 'failure callback must neither throw nor switch models');
   await command.ui.onSelect(rows[0], session);
   assert.deepEqual(selections, [{ provider: 'failure', model: 'alpha' }]);
+
+  // Two ordinary model rows must not collide: 'a' + 'b/c' and 'a/b' + 'c' spelled the same
+  // `${provider}/${model}` pair, so each row has to resolve through its own typed id.
+  const collisionState = {
+    current: null,
+    failures: [],
+    groups: [
+      { id: 'a', name: 'Route A', models: [{ id: 'b/c', name: 'First' }] },
+      { id: 'a/b', name: 'Route B', models: [{ id: 'c', name: 'Second' }] }
+    ]
+  };
+  snapshot = collisionState;
+  const collisionRows = await command.ui.options(session);
+  assert.equal(collisionRows.length, 2);
+  assert.notEqual(collisionRows[0].id, collisionRows[1].id, 'model rows must not collide');
+  assert.deepEqual(selectionOf(collisionState, collisionRows[0].id), { provider: 'a', model: 'b/c' });
+  assert.deepEqual(selectionOf(collisionState, collisionRows[1].id), { provider: 'a/b', model: 'c' }, 'the second row must select the second route');
+  const beforeCollision = selections.length;
+  await command.ui.onSelect(collisionRows[1], session);
+  assert.deepEqual(selections.slice(beforeCollision), [{ provider: 'a/b', model: 'c' }], 'clicking the second row must select the second route');
+  snapshot = state;
 
   const mergedState = {
     current: { provider: 'route-b', model: 'shared', reasoningEffort: 'high' },
@@ -109,7 +131,30 @@ async function checkRows(label, providerSource, indexSource) {
   assert.deepEqual(selectionOf(punctuationState, optionsOf(punctuationState, t)[0].id), {
     provider: 'a:/b', model: 'c:/d'
   });
-  console.log(`PASS ${label}: typed row ids, failure callback no-op, merged routes, ${names.length ** 3} generated comparisons`);
+  console.log(`PASS ${label}: typed row ids, failure callback no-op, merged routes, model-vs-model rows, ${names.length ** 3} generated comparisons`);
+  return api;
+}
+
+function checkFavorites(label, source, rowId) {
+  const start = source.indexOf('const FAVORITES_KEY');
+  const end = source.indexOf('/** Unplaced portal card');
+  assert.ok(start >= 0 && end > start, 'favourite helpers missing');
+  const { isModelKey, migrateFavoriteKey } = new Function('rowId',
+    `${source.slice(start, end)}\nreturn { isModelKey, migrateFavoriteKey };`
+  )(rowId);
+  assert.equal(isModelKey(rowId('p', 'q')), true);
+  assert.equal(isModelKey('p/q'), false, 'legacy keys are not row ids');
+  assert.equal(isModelKey('model:x'), false, 'a legacy key that merely starts with model: stays legacy');
+  const choices = [
+    { selection: { provider: 'p', model: 'q' } },
+    { selection: { provider: 'a', model: 'b/c' } },
+    { selection: { provider: 'a/b', model: 'c' } }
+  ];
+  assert.equal(migrateFavoriteKey('p/q', choices), rowId('p', 'q'));
+  assert.equal(migrateFavoriteKey('a/b/c', choices), undefined, 'ambiguous legacy keys are dropped, not guessed');
+  assert.equal(migrateFavoriteKey('missing/model', choices), undefined);
+  assert.equal(migrateFavoriteKey(rowId('a', 'b/c'), choices), rowId('a', 'b/c'), 'current row ids pass through');
+  console.log(`PASS ${label}: favourite keys are row ids; legacy keys migrate only when unique`);
 }
 
 function checkIme(label, source) {
@@ -136,8 +181,10 @@ function checkIme(label, source) {
 
 try {
   const bundle = read('lib/client.js');
-  await checkRows('src', read('src/provider-order.js'), region(read('src/index-region.js'), 'index.js'));
-  await checkRows('bundle', region(bundle, 'provider-order.js'), region(bundle, 'index.js'));
+  const srcApi = await checkRows('src', read('src/provider-order.js'), region(read('src/index-region.js'), 'index.js'));
+  const bundleApi = await checkRows('bundle', region(bundle, 'provider-order.js'), region(bundle, 'index.js'));
+  checkFavorites('src', read('src/ModelSelect.js'), srcApi.rowId);
+  checkFavorites('bundle', region(bundle, 'ModelSelect.js'), bundleApi.rowId);
   checkIme('src', read('src/ModelSelect.js'));
   checkIme('bundle', region(bundle, 'ModelSelect.js'));
   console.log('TEST PASS');

@@ -27,6 +27,11 @@
 		* of its check mark.
 		*/
 		const FAVORITES_KEY = "dsh-model-picker-groups.favorites";
+		/**
+		* Favourite keys are `/model` row ids (`rowId`), so a model has one unambiguous
+		* key in both the picker and storage; older versions stored `${provider}/${model}`,
+		* which two different routes can spell identically.
+		*/
 		const readFavorites = () => {
 			try {
 				const value = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? "[]");
@@ -34,6 +39,29 @@
 			} catch {
 				return [];
 			}
+		};
+		/** True when a stored key already is a typed model row id. */
+		const isModelKey = (key) => {
+			if (!key.startsWith("model:[")) return false;
+			try {
+				const value = JSON.parse(key.slice(6));
+				return Array.isArray(value) && value.length === 2 && value.every((part) => typeof part === "string");
+			} catch {
+				return false;
+			}
+		};
+		/**
+		* Translate one stored favourite key to the current row-key encoding.
+		* A legacy `${provider}/${model}` key is kept only when exactly one catalog model
+		* matches it; ambiguous or unknown keys are dropped rather than guessed.
+		* @param key - the stored favourite key.
+		* @param choices - catalog choices, each carrying `{ selection: { provider, model } }`.
+		* @returns the current key, or undefined when the legacy key cannot be resolved.
+		*/
+		const migrateFavoriteKey = (key, choices) => {
+			if (isModelKey(key)) return key;
+			const matches = choices.filter(({ selection }) => `${selection.provider}/${selection.model}` === key);
+			return matches.length === 1 ? rowId(matches[0].selection.provider, matches[0].selection.model) : void 0;
 		};
 		/** Unplaced portal card: hidden but laid out at a fixed origin so offsetWidth/offsetHeight are real (Menu primitive's measure pass). */
 		const MEASURE_STYLE = {
@@ -93,6 +121,21 @@
 					...model.reasoning?.defaultEffort === void 0 ? {} : { reasoningEffort: model.reasoning.defaultEffort }
 				}
 			}))), [groups]);
+			/**
+			* Rewrite legacy favourite keys once the catalog is available: a key that
+			* resolves to exactly one model becomes that model's row id, ambiguous or
+			* unknown keys are dropped. Persisting the result keeps storage migrated.
+			*/
+			(0, react.useEffect)(() => {
+				if (state.status !== "ready" || choices.length === 0) return;
+				const next = [...new Set(favorites.map((key) => migrateFavoriteKey(key, choices)).filter((key) => key !== void 0))];
+				if (next.length === favorites.length && next.every((key, index) => key === favorites[index])) return;
+				setFavorites(next);
+				try {
+					localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+				} catch {}
+			}, [choices, state.status]);
+
 			const showSearch = true;
 			const filteredGroups = (0, react.useMemo)(() => {
 				const text = query.trim();
@@ -129,7 +172,7 @@
 			};
 			// Both row rendering and keyboard indices consume this exact ordered list.
 			const renderedGroups = (0, react.useMemo)(() => {
-				const starred = searching ? [] : choices.filter(({ selection }) => favorites.includes(`${selection.provider}/${selection.model}`));
+				const starred = searching ? [] : choices.filter(({ selection }) => favorites.includes(rowId(selection.provider, selection.model)));
 				return [...starred.length === 0 ? [] : [{ group: null, entries: favoritesCollapsed ? [] : starred }], ...filteredGroups.map((group) => ({
 					group,
 					entries: isGroupExpanded(group) ? group.models.map((model) => ({ group, model })) : []
@@ -679,7 +722,7 @@
 												const index = modelIndex++;
 												const route = model.provider ?? group.id;
 												const selected = state.current?.provider === route && state.current.model === model.id;
-												const favoriteKey = `${route}/${model.id}`;
+												const favoriteKey = rowId(route, model.id);
 												const favorite = favorites.includes(favoriteKey);
 												return (0, react_jsx_runtime.jsxs)("div", {
 													className: ModelSelect_module_css_default.modelRow,

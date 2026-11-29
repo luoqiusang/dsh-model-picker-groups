@@ -51,9 +51,8 @@ export { apply };
 '''
 PACKAGE_TEMPLATE = b'''{
   "name": "dsh-model-picker-groups",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Collapsible provider groups, always-on search and favourites for the DSH composer model picker.",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "exports": {

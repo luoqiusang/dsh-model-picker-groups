@@ -1,7 +1,7 @@
 		//#region lib/types/client/index.js
-		/** Model row identity: typed prefix plus an opaque route/model key, resolved by lookup. */
+		/** Model row identity: typed prefix plus a JSON-encoded [route, model] pair, resolved by lookup. */
 		function rowId(providerId, modelId) {
-			return `model:${providerId}/${modelId}`;
+			return "model:" + JSON.stringify([providerId, modelId]);
 		}
 		/** Flatten the directory into popup rows; failure rows are listed for visibility but never selectable. */
 		function optionsOf(directory, t) {
@@ -36,8 +36,8 @@
 		* @returns the row's model selection, or undefined for failure rows / stale ids.
 		*/
 		function selectionOf(state, id) {
-			// Only the first colon is structural; route/model ids may contain ':' or '/'.
-			if (typeof id !== "string" || id.slice(0, id.indexOf(":")) !== "model") return;
+			// The typed prefix is structural; the JSON key after it may contain ':' or '/'.
+			if (typeof id !== "string" || !id.startsWith("model:")) return;
 			for (const group of state.groups) for (const model of group.models) {
 				if (rowId(group.id, model.id) !== id) continue;
 				const reasoningEffort = state.current?.provider === group.id && state.current.model === model.id ? state.current?.reasoningEffort ?? model.reasoning?.defaultEffort : model.reasoning?.defaultEffort;
